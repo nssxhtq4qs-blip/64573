@@ -10,6 +10,8 @@
 #import "xpf.h"
 #import "offsets.h"
 #import "xpaci.h"
+#import "SKLog.h"
+#import "TaskRop/vm.h"
 
 #import <Foundation/Foundation.h>
 #import <mach/mach.h>
