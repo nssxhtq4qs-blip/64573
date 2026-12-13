@@ -23,7 +23,7 @@ extern uint32_t off_task_itk_space;
 static BOOL gPrepared = NO;
 static BOOL gEscaped  = NO;
 static AVAudioPlayer *gSilence = nil;
-static UIBackgroundTaskIdentifier gBGTask = UIBackgroundTaskInvalid;
+
 
 #pragma mark - 日志
 
@@ -89,50 +89,65 @@ BOOL FacetKernelPrepare(void) {
 
 // 链在内核里钉了一个 socket/对象；进程被挂起或被系统回收时，网络栈会去拆它，
 // 表现就是退到后台后 SpringBoard/设备重启。用音频会话 + 后台任务把进程钉住。
+// 与 AppDump 的 SKKeepAlive 完全同一套做法：**只有音频会话**，不用
+// beginBackgroundTask —— 后台任务到期时如果没调 endBackgroundTask:，
+// 系统会直接强杀进程；链还活着时被强杀就会把内核里钉住的 socket 一起拆，
+// 表现正是"滑到后台设备就重启"。
+static NSString *fk_wav_path(void) {
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    return docs.length ? [docs stringByAppendingPathComponent:@"dsw-silent.wav"] : nil;
+}
+
+static BOOL fk_write_wav(NSString *path) {
+    const uint32_t samplerate = 44100, datasize = samplerate * 2;   // 1 s 16bit mono
+    NSMutableData *d = [NSMutableData dataWithCapacity:44 + datasize];
+    uint32_t u32; uint16_t u16;
+    [d appendData:[@"RIFF" dataUsingEncoding:NSASCIIStringEncoding]];
+    u32 = 36 + datasize; [d appendBytes:&u32 length:4];
+    [d appendData:[@"WAVE" dataUsingEncoding:NSASCIIStringEncoding]];
+    [d appendData:[@"fmt " dataUsingEncoding:NSASCIIStringEncoding]];
+    u32 = 16; [d appendBytes:&u32 length:4];
+    u16 = 1;  [d appendBytes:&u16 length:2];
+    u16 = 1;  [d appendBytes:&u16 length:2];
+    u32 = samplerate; [d appendBytes:&u32 length:4];
+    u32 = samplerate * 2; [d appendBytes:&u32 length:4];
+    u16 = 2;  [d appendBytes:&u16 length:2];
+    u16 = 16; [d appendBytes:&u16 length:2];
+    [d appendData:[@"data" dataUsingEncoding:NSASCIIStringEncoding]];
+    u32 = datasize; [d appendBytes:&u32 length:4];
+    [d appendData:[NSMutableData dataWithLength:datasize]];
+    return [d writeToFile:path atomically:YES];
+}
+
 void FacetKernelKeepAliveStart(void) {
     if (gSilence) return;
-    AVAudioSession *session = [AVAudioSession sharedInstance];
+    NSString *wav = fk_wav_path();
+    if (!wav) return;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:wav]) fk_write_wav(wav);
+
     NSError *e = nil;
+    AVAudioSession *session = [AVAudioSession sharedInstance];
     [session setCategory:AVAudioSessionCategoryPlayback
-             withOptions:AVAudioSessionCategoryOptionMixWithOthers
+                    mode:AVAudioSessionModeDefault
+                 options:AVAudioSessionCategoryOptionMixWithOthers
                    error:&e];
+    if (e) { fk_log(@"音频会话设置失败: %@", e.localizedDescription); e = nil; }
     [session setActive:YES error:&e];
-    if (e) fk_log(@"音频会话启用失败: %@", e.localizedDescription);
+    if (e) { fk_log(@"音频会话激活失败: %@", e.localizedDescription); e = nil; }
 
-    // 1 秒静音 wav（44 字节头 + 数据），循环播放
-    NSMutableData *wav = [NSMutableData data];
-    uint32_t chunk = 8000; // 0.5s @16k mono 16bit? 保留小即可
-    uint32_t dataSize = chunk;
-    uint32_t riffSize = 36 + dataSize;
-    uint16_t fmt = 1, ch = 1, bits = 16; uint32_t rate = 16000, byteRate = 32000; uint16_t align = 2;
-    [wav appendBytes:"RIFF" length:4]; [wav appendBytes:&riffSize length:4];
-    [wav appendBytes:"WAVEfmt " length:8]; uint32_t fl = 16; [wav appendBytes:&fl length:4];
-    [wav appendBytes:&fmt length:2]; [wav appendBytes:&ch length:2];
-    [wav appendBytes:&rate length:4]; [wav appendBytes:&byteRate length:4];
-    [wav appendBytes:&align length:2]; [wav appendBytes:&bits length:2];
-    [wav appendBytes:"data" length:4]; [wav appendBytes:&dataSize length:4];
-    [wav appendData:[NSMutableData dataWithLength:dataSize]];
-
-    gSilence = [[AVAudioPlayer alloc] initWithData:wav error:&e];
+    gSilence = [[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:wav] error:&e];
+    if (!gSilence) { fk_log(@"静音文件装载失败: %@", e.localizedDescription); return; }
     gSilence.numberOfLoops = -1;
     gSilence.volume = 0.0;
-    if (![gSilence play]) fk_log(@"静音播放启动失败: %@", e.localizedDescription);
-
-    if (gBGTask == UIBackgroundTaskInvalid) {
-        gBGTask = [UIApplication.sharedApplication beginBackgroundTaskWithExpirationHandler:^{
-            // 到期也不主动结束：宁可让系统来收，也不要提前拆掉内核 socket
-        }];
-    }
-    fk_log(@"保活已开启（音频会话 + 后台任务）");
+    [gSilence prepareToPlay];
+    if (![gSilence play]) fk_log(@"静音播放启动失败");
+    else fk_log(@"保活已开启（音频会话，循环静音）");
 }
 
 void FacetKernelKeepAliveStop(void) {
     [gSilence stop]; gSilence = nil;
     [[AVAudioSession sharedInstance] setActive:NO withOptions:0 error:NULL];
-    if (gBGTask != UIBackgroundTaskInvalid) {
-        [UIApplication.sharedApplication endBackgroundTask:gBGTask];
-        gBGTask = UIBackgroundTaskInvalid;
-    }
+
     fk_log(@"保活已关闭");
 }
 
