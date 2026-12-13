@@ -1,0 +1,27 @@
+name: build-darksword-dylib
+on:
+  push:
+    paths: ['FacetKit/**', '.github/workflows/build-darksword-dylib.yml']
+  workflow_dispatch:
+jobs:
+  dylib:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: install ldid
+        run: brew install ldid-procursus || brew install ldid
+      - name: build arm64e dylib
+        run: ARCH=arm64e ./FacetKit/build_macos.sh
+      - name: build arm64 dylib
+        run: ARCH=arm64 ./FacetKit/build_macos.sh
+      - name: package
+        run: |
+          mkdir -p pkg/FacetKit/Frameworks
+          cp FacetKit/dist/*.dylib pkg/FacetKit/
+          cp FacetKit/src/lib/libxpf.dylib FacetKit/src/lib/libgrabkernel2.dylib pkg/FacetKit/Frameworks/
+          cp FacetKit/README.txt pkg/FacetKit/ 2>/dev/null || true
+          cd pkg && zip -qry ../FacetKit-dsw.zip FacetKit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FacetKit-dsw
+          path: FacetKit-dsw.zip
