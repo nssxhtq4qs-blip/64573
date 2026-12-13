@@ -6,6 +6,12 @@ extern bool ds_is_ready(void);
 extern bool ds_is_sandbox_escaped(void);
 extern uint64_t ds_get_our_proc(void);
 extern int  ds_run(void);
+typedef void (*ds_log_cb)(const char *msg);
+extern void ds_set_log_callback(ds_log_cb cb);
+extern void ds_set_progress_callback(void (*cb)(double));
+extern void sbx_setlogcallback(void (*cb)(const char *msg));
+extern int  sbx_elevate(void);
+extern bool ds_is_sandbox_escaped(void);
 extern void offsets_init(void);
 extern bool dlkcache(void);
 extern int  sbx_escape(uint64_t self_proc);
@@ -19,6 +25,8 @@ static BOOL dsw_haveKernelcache(void) {
     NSString *p = [dsw_docs() stringByAppendingPathComponent:@"kernelcache"];
     return p && [[NSFileManager defaultManager] fileExistsAtPath:p];
 }
+
+static void dswlog(NSString *fmt, ...);
 
 @interface DSWPanelVC : UIViewController
 @property (nonatomic, strong) UILabel *status;
@@ -158,6 +166,11 @@ static void dswlog(NSString *fmt, ...) {
     }
     gBusy = YES; [self refresh];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        // 把链和沙盒层的日志全部接进面板
+        ds_set_log_callback(^(const char *m) { if (m) dswlog(@"(ds) %s", m); });
+        sbx_setlogcallback(^(const char *m) { if (m) dswlog(@"(sbx) %s", m); });
+
+        dswlog(@"[*] 初始化偏移…");
         offsets_init();
         dswlog(@"[*] 运行内核漏洞链…");
         int r = ds_run();
@@ -166,10 +179,22 @@ static void dswlog(NSString *fmt, ...) {
             dispatch_async(dispatch_get_main_queue(), ^{ gBusy = NO; [self refresh]; });
             return;
         }
-        dswlog(@"[*] 内核读写已建立，开始沙盒逃逸…");
+        dswlog(@"[*] 内核读写已建立（ds_run=%d），开始沙盒逃逸…", r);
         uint64_t p = ds_get_our_proc();
-        if (p) sbx_escape(p);
-        vfs_init();
+        dswlog(@"[*] our_proc = 0x%llx", p);
+        int escRC = -1;
+        if (p) {
+            @try { escRC = sbx_escape(p); } @catch (NSException *e) { dswlog(@"[!] sbx_escape 抛异常: %@", e.reason); }
+            dswlog(@"[*] sbx_escape 返回 %d，escaped=%d", escRC, (int)ds_is_sandbox_escaped());
+            if (escRC != 0 || !ds_is_sandbox_escaped()) {
+                dswlog(@"[*] 改用 sbx_elevate() 再试一次…");
+                @try { int r2 = sbx_elevate(); dswlog(@"[*] sbx_elevate 返回 %d", r2); }
+                @catch (NSException *e) { dswlog(@"[!] sbx_elevate 抛异常: %@", e.reason); }
+            }
+        }
+        dswlog(@"[*] vfs_init…");
+        @try { int v = vfs_init(); dswlog(@"[*] vfs_init 返回 %d", v); }
+        @catch (NSException *e) { dswlog(@"[!] vfs_init 抛异常: %@", e.reason); }
         BOOL esc = ds_is_sandbox_escaped();
         dswlog(esc ? @"[*] 全盘沙盒权限已获得" : @"[!] 沙盒逃逸未确认成功");
         dispatch_async(dispatch_get_main_queue(), ^{
