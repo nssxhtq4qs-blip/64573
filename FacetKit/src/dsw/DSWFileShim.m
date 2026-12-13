@@ -140,11 +140,14 @@ static int dsw_hook_symbol(const char *name, void *repl, void **outOrig) {
 }
 
 extern void dsw_xpc_proxy_enable(void);
+extern int  dsw_hd_hook_enable(void);
 
 int dsw_file_shim_enable(void) {
     if (gHooked) { gBypass = 1; return gHooked; }
     dsw_resolve_xpc();
     dsw_xpc_proxy_enable();   // ObjC 层：假代理 + bookmark 兜底
+    int hd = dsw_hd_hook_enable();   // 代码层：整体接管 hd_*（彻底不走它的链）
+    shimlog(@"hotd0g 入口接管 %d 处", hd);
     void *o = NULL;
     gHooked += dsw_hook_symbol("xpc_connection_create_mach_service", (void *)dsw_create_mach_service, &real_create_mach_service);
     gHooked += dsw_hook_symbol("xpc_connection_send_message_with_reply_sync", (void *)dsw_send_sync, (void **)&orig_send_sync);
