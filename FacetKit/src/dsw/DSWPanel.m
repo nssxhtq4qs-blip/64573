@@ -38,13 +38,16 @@ static DSWPanelVC *gVC = nil;
 static UIWindow *gWindow = nil;
 static NSMutableString *gLog = nil;
 static BOOL gBusy = NO, gDone = NO;
+static BOOL gInBackground = NO;   // 进后台后只写 NSLog，不碰 UI
 
 static void dswlog(NSString *fmt, ...) {
     va_list ap; va_start(ap, fmt);
     NSString *s = [[NSString alloc] initWithFormat:fmt arguments:ap];
     va_end(ap);
     NSLog(@"[dsw] %@", s);
+    if (gInBackground) return;
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (gInBackground || !gVC) return;
         if (!gLog) gLog = [NSMutableString string];
         [gLog appendFormat:@"%@\n", s];
         if (gLog.length > 6000) [gLog deleteCharactersInRange:NSMakeRange(0, gLog.length - 6000)];
@@ -56,7 +59,9 @@ static void dswlog(NSString *fmt, ...) {
 
 void dsw_panel_log(NSString *line) {
     if (!line) return;
+    if (gInBackground) return;
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (gInBackground || !gVC) return;
         if (!gLog) gLog = [NSMutableString string];
         [gLog appendFormat:@"%@\n", line];
         if (gLog.length > 12000) [gLog deleteCharactersInRange:NSMakeRange(0, gLog.length - 12000)];
@@ -68,6 +73,8 @@ void dsw_panel_log(NSString *line) {
 
 static void dsw_ds_log(const char *m)  { if (m) dswlog(@"(ds) %s", m); }
 static void dsw_sbx_log(const char *m) { if (m) dswlog(@"(sbx) %s", m); }
+
+void dsw_set_background(BOOL bg) { gInBackground = bg; }
 
 @implementation DSWPanelVC
 - (void)viewDidLoad {
@@ -225,6 +232,7 @@ static void dsw_sbx_log(const char *m) { if (m) dswlog(@"(sbx) %s", m); }
     [UIView animateWithDuration:0.2 animations:^{ gWindow.alpha = 0; } completion:^(BOOL f) { gWindow.hidden = YES; }];
 }
 @end
+
 
 @implementation DSWPanel
 + (instancetype)shared { static DSWPanel *s; static dispatch_once_t o; dispatch_once(&o, ^{ s = [DSWPanel new]; }); return s; }

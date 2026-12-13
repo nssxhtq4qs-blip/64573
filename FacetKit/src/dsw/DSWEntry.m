@@ -41,4 +41,18 @@ __attribute__((constructor)) static void dsw_init(void) {
     }];
     // 兜底：有的注入环境不会发这个通知，主队列上轮询等场景就绪
     dsw_retry(0);
+
+    // 进后台就停止更新 UI（只留 NSLog），避免切后台时因为 UIKit 误用被系统杀掉
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification
+                                                      object:nil queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(__unused NSNotification *n) {
+        extern void dsw_set_background(BOOL);
+        dsw_set_background(YES);
+    }];
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification
+                                                      object:nil queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(__unused NSNotification *n) {
+        extern void dsw_set_background(BOOL);
+        dsw_set_background(NO);
+    }];
 }
