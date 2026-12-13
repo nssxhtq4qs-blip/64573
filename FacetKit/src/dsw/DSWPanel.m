@@ -8,7 +8,6 @@ extern uint64_t ds_get_our_proc(void);
 extern int  ds_run(void);
 typedef void (*ds_log_cb)(const char *msg);
 extern void ds_set_log_callback(ds_log_cb cb);
-extern void ds_set_progress_callback(void (*cb)(double));
 extern void sbx_setlogcallback(void (*cb)(const char *msg));
 extern int  sbx_elevate(void);
 extern bool ds_is_sandbox_escaped(void);
@@ -54,6 +53,9 @@ static void dswlog(NSString *fmt, ...) {
             [gVC.logView scrollRangeToVisible:NSMakeRange(gVC.logView.text.length - 1, 1)];
     });
 }
+
+static void dsw_ds_log(const char *m)  { if (m) dswlog(@"(ds) %s", m); }
+static void dsw_sbx_log(const char *m) { if (m) dswlog(@"(sbx) %s", m); }
 
 @implementation DSWPanelVC
 - (void)viewDidLoad {
@@ -166,9 +168,9 @@ static void dswlog(NSString *fmt, ...) {
     }
     gBusy = YES; [self refresh];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        // 把链和沙盒层的日志全部接进面板
-        ds_set_log_callback(^(const char *m) { if (m) dswlog(@"(ds) %s", m); });
-        sbx_setlogcallback(^(const char *m) { if (m) dswlog(@"(sbx) %s", m); });
+        // 把链和沙盒层的日志全部接进面板（C 函数指针，不是 block）
+        ds_set_log_callback(dsw_ds_log);
+        sbx_setlogcallback(dsw_sbx_log);
 
         dswlog(@"[*] 初始化偏移…");
         offsets_init();
