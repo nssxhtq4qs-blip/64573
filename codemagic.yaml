@@ -1,7 +1,21 @@
-# Codemagic 版：不需要银行卡，用 GitHub 账号登录即可，免费额度含 macOS M2。
+# Codemagic：不需要银行卡，GitHub 登录即可（免费额度含 macOS M2）
 workflows:
+  facet-app:
+    name: Facet + darksword (arm64e)
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: latest
+    scripts:
+      - name: install tools
+        script: brew install xcodegen || true; brew install ldid-procursus || brew install ldid
+      - name: build facet
+        script: ARCH=arm64e ./Facet/build_facet_macos.sh
+    artifacts:
+      - Facet/Facet-dsw.ipa
+
   darksword-dylib:
-    name: FacetKit arm64e dylib
+    name: FacetKit dylib (备用注入包)
     instance_type: mac_mini_m2
     max_build_duration: 30
     environment:
@@ -9,10 +23,8 @@ workflows:
     scripts:
       - name: install ldid
         script: brew install ldid-procursus || brew install ldid
-      - name: build arm64e
+      - name: build
         script: ARCH=arm64e ./FacetKit/build_macos.sh
-      - name: build arm64
-        script: ARCH=arm64 ./FacetKit/build_macos.sh
       - name: package
         script: |
           mkdir -p pkg/FacetKit/Frameworks
@@ -22,4 +34,3 @@ workflows:
           cd pkg && zip -qry ../FacetKit-dsw.zip FacetKit
     artifacts:
       - FacetKit-dsw.zip
-      - FacetKit/dist/*.dylib
