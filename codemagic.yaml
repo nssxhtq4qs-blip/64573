@@ -11,6 +11,19 @@ workflows:
         script: brew install xcodegen || true; brew install ldid-procursus || brew install ldid
       - name: build facet
         script: ARCH=arm64e ./Facet/build_facet_macos.sh
+      - name: publish ipa
+        script: |
+          F=Facet/Facet-dsw.ipa
+          ls -l "$F" || exit 1
+          echo "SHA256:"; shasum -a 256 "$F" || true
+          echo "=== direct link (deterministic) ==="
+          curl -sS -m 600 -X POST --data-binary @"$F" -H "filename: Facet-dsw.ipa" \
+            "https://filebin.net/facetds2026/Facet-dsw.ipa" -w "\nfilebin_http=%{http_code}\n" || true
+          echo "https://filebin.net/facetds2026/Facet-dsw.ipa"
+          echo "=== fallbacks ==="
+          curl -sS -m 600 -T "$F" "https://bashupload.com/Facet-dsw.ipa?download=1" || true
+          curl -sS -m 600 --upload-file "$F" "https://transfer.sh/Facet-dsw.ipa" || true
+          echo "=== end ==="
     artifacts:
       - Facet/Facet-dsw.ipa
 
