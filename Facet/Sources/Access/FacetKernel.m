@@ -19,6 +19,8 @@ extern void offsets_init(void);
 extern bool dlkcache(void);
 extern uint64_t taskbyproc(uint64_t);
 extern uint32_t off_task_itk_space;
+extern bool ds_pause_krw(void);
+extern bool ds_resume_krw(void);
 
 static BOOL gPrepared = NO;
 static BOOL gEscaped  = NO;
@@ -82,6 +84,7 @@ BOOL FacetKernelPrepare(void) {
 
     gPrepared = YES;
     FacetKernelKeepAliveStart();
+    FacetKernelInstallLifecycle();
     return YES;
 }
 
@@ -149,6 +152,26 @@ void FacetKernelKeepAliveStop(void) {
     [[AVAudioSession sharedInstance] setActive:NO withOptions:0 error:NULL];
 
     fk_log(@"保活已关闭");
+}
+
+#pragma mark - 前后台：暂停/恢复内核状态（修「滑后台重启」）
+
+void FacetKernelInstallLifecycle(void) {
+    static BOOL installed = NO;
+    if (installed) return;
+    installed = YES;
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    [nc addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil
+                usingBlock:^(__unused NSNotification *n) {
+        BOOL ok = ds_pause_krw();
+        fk_log(@"进后台：已将 icmp6filt 写回原值 → %@（内核状态已复原）", ok ? @"成功" : @"跳过");
+    }];
+    [nc addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil
+                usingBlock:^(__unused NSNotification *n) {
+        BOOL ok = ds_resume_krw();
+        fk_log(@"回前台：恢复 KRW → %@", ok ? @"成功" : @"跳过");
+    }];
+    fk_log(@"前后台钩子已安装（进后台暂停内核状态）");
 }
 
 #pragma mark - 直接文件访问

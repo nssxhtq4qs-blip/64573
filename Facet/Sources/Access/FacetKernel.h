@@ -29,6 +29,9 @@ BOOL FacetKernelFetchKernelcache(void);
 void FacetKernelKeepAliveStart(void);
 void FacetKernelKeepAliveStop(void);
 
+/// 安装前后台钩子：进后台把 icmp6filt 写回、回前台恢复（防后台 panic）
+void FacetKernelInstallLifecycle(void);
+
 /// 弹出内核面板（首次进入时调用；未就绪则要求先跑链）
 void FacetKernelShowPanelIfNeeded(void);
 

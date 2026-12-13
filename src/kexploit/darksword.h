@@ -22,6 +22,12 @@ void ds_set_log_callback(ds_log_callback_t callback);
 void ds_set_progress_callback(ds_progress_callback_t callback);
 int ds_run(void);
 bool ds_is_ready(void);
+
+// 进后台前调用：把内核里的错位 icmp6filt 写回原值（避免后台/回收时 panic）
+bool ds_pause_krw(void);
+// 回前台后调用：重新指向 rw_socket_pcb，KRW 恢复
+bool ds_resume_krw(void);
+bool ds_krw_paused(void);
 bool ds_isvalid(uint64_t addr);
 
 uint64_t ds_kread64(uint64_t address);
