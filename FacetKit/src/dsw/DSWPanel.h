@@ -4,5 +4,6 @@
 #import <UIKit/UIKit.h>
 @interface DSWPanel : NSObject
 + (instancetype)shared;
-- (void)showIfNeeded;
+/// 返回 YES 表示面板已显示（或已经显示过），NO 表示场景还没就绪、可以重试。
+- (BOOL)showIfNeeded;
 @end

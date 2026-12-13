@@ -190,13 +190,14 @@ static void dswlog(NSString *fmt, ...) {
 
 @implementation DSWPanel
 + (instancetype)shared { static DSWPanel *s; static dispatch_once_t o; dispatch_once(&o, ^{ s = [DSWPanel new]; }); return s; }
-- (void)showIfNeeded {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (gWindow) return;
+- (BOOL)showIfNeeded {
+    if (![NSThread isMainThread]) { dispatch_async(dispatch_get_main_queue(), ^{ [self showIfNeeded]; }); return YES; }
+    {
+        if (gWindow) return YES;
         UIWindowScene *scene = nil;
         for (UIScene *s in UIApplication.sharedApplication.connectedScenes)
             if ([s isKindOfClass:UIWindowScene.class]) { scene = (UIWindowScene *)s; break; }
-        if (!scene) { dswlog(@"[!] 没有可用的窗口场景"); return; }
+        if (!scene) { dswlog(@"[!] 还没有可用的窗口场景，稍后重试"); return NO; }
         gWindow = [[UIWindow alloc] initWithWindowScene:scene];
         gWindow.windowLevel = UIWindowLevelAlert + 100;
         gVC = [DSWPanelVC new];
@@ -206,6 +207,7 @@ static void dswlog(NSString *fmt, ...) {
         dswlog(@"[*] darksword 插件已注入");
         if (!dsw_haveKernelcache()) dswlog(@"[*] 没有内核缓存：先点「获取内核缓存」");
         if (ds_is_sandbox_escaped()) dswlog(@"[*] 沙盒已经逃逸过，可直接使用");
-    });
+    }
+    return YES;
 }
 @end
