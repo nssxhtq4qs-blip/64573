@@ -54,6 +54,18 @@ static void dswlog(NSString *fmt, ...) {
     });
 }
 
+void dsw_panel_log(NSString *line) {
+    if (!line) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!gLog) gLog = [NSMutableString string];
+        [gLog appendFormat:@"%@\n", line];
+        if (gLog.length > 12000) [gLog deleteCharactersInRange:NSMakeRange(0, gLog.length - 12000)];
+        gVC.logView.text = gLog;
+        if (gVC.logView.text.length)
+            [gVC.logView scrollRangeToVisible:NSMakeRange(gVC.logView.text.length - 1, 1)];
+    });
+}
+
 static void dsw_ds_log(const char *m)  { if (m) dswlog(@"(ds) %s", m); }
 static void dsw_sbx_log(const char *m) { if (m) dswlog(@"(sbx) %s", m); }
 
@@ -195,13 +207,16 @@ static void dsw_sbx_log(const char *m) { if (m) dswlog(@"(sbx) %s", m); }
             esc = ds_is_sandbox_escaped();
         }
         dswlog(esc ? @"[*] 全盘沙盒权限已获得" : @"[!] 沙盒逃逸未确认成功");
+        if (esc) {
+            extern int dsw_file_shim_enable(void);
+            dswlog(@"[*] 接管文件访问（绕过 App 原有漏洞链）…");
+            int hooked = dsw_file_shim_enable();
+            dswlog(hooked > 0 ? @"[*] 文件层已接管，可以关闭本面板了"
+                              : @"[!] 文件层接管失败（GOT 补丁 0 处），请把日志发我");
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
-            gBusy = NO; gDone = YES; [self refresh];
-            if (esc) {
-                [UIView animateWithDuration:0.25 animations:^{ gWindow.alpha = 0; } completion:^(BOOL f) {
-                    gWindow.hidden = YES;
-                }];
-            }
+            gBusy = NO; gDone = (esc != 0); [self refresh];
+            // 不自动隐藏：日志留给你看，确认没问题再点「关闭」
         });
     });
 }

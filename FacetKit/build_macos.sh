@@ -15,7 +15,7 @@ SRCS=(darksword.m offsets.m utils.m persistence.m SKKernelcache.m SKStorage.m SK
       pe/sbx.m pe/vfs.m pe/apfs.m
       TaskRop/thread.m TaskRop/vm.m TaskRop/pac.m TaskRop/exc.m
       TaskRop/findcachedataoff.m TaskRop/RemoteCall.m
-      dsw/DSWPanel.m dsw/DSWEntry.m)
+      dsw/DSWPanel.m dsw/DSWEntry.m dsw/DSWFileShim.m)
 
 TMP=$(mktemp -d); OBJS=()
 for s in "${SRCS[@]}"; do
