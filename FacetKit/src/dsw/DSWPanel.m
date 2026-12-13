@@ -179,23 +179,19 @@ static void dswlog(NSString *fmt, ...) {
             dispatch_async(dispatch_get_main_queue(), ^{ gBusy = NO; [self refresh]; });
             return;
         }
-        dswlog(@"[*] 内核读写已建立（ds_run=%d），开始沙盒逃逸…", r);
-        uint64_t p = ds_get_our_proc();
-        dswlog(@"[*] our_proc = 0x%llx", p);
-        int escRC = -1;
-        if (p) {
-            @try { escRC = sbx_escape(p); } @catch (NSException *e) { dswlog(@"[!] sbx_escape 抛异常: %@", e.reason); }
-            dswlog(@"[*] sbx_escape 返回 %d，escaped=%d", escRC, (int)ds_is_sandbox_escaped());
-            if (escRC != 0 || !ds_is_sandbox_escaped()) {
-                dswlog(@"[*] 改用 sbx_elevate() 再试一次…");
-                @try { int r2 = sbx_elevate(); dswlog(@"[*] sbx_elevate 返回 %d", r2); }
-                @catch (NSException *e) { dswlog(@"[!] sbx_elevate 抛异常: %@", e.reason); }
-            }
-        }
-        dswlog(@"[*] vfs_init…");
-        @try { int v = vfs_init(); dswlog(@"[*] vfs_init 返回 %d", v); }
-        @catch (NSException *e) { dswlog(@"[!] vfs_init 抛异常: %@", e.reason); }
+        // darksword 的链内部已经做完沙盒逃逸（Step 3）和 VFS 初始化（Step 4），
+        // 这里**不能**再跑一遍 sbx_escape / vfs_init：第二次会去改已经被填满
+        // 16 个槽的 label，直接崩在这一步（日志停在 procbypid(1) 之后）。
         BOOL esc = ds_is_sandbox_escaped();
+        dswlog(@"[*] 内核读写已建立（ds_run=%d），链内沙盒逃逸 = %@", r, esc ? @"已完成" : @"未完成");
+        if (!esc) {
+            // 极少数情况下链没带走沙盒：只补一次 elevate，且只补一次。
+            uint64_t p = ds_get_our_proc();
+            dswlog(@"[*] 尝试补一次 sbx_elevate（our_proc=0x%llx）", p);
+            @try { int r2 = sbx_elevate(); dswlog(@"[*] sbx_elevate 返回 %d", r2); }
+            @catch (NSException *e) { dswlog(@"[!] sbx_elevate 抛异常: %@", e.reason); }
+            esc = ds_is_sandbox_escaped();
+        }
         dswlog(esc ? @"[*] 全盘沙盒权限已获得" : @"[!] 沙盒逃逸未确认成功");
         dispatch_async(dispatch_get_main_queue(), ^{
             gBusy = NO; gDone = YES; [self refresh];
